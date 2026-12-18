@@ -31,6 +31,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
+/** A device Spotify Connect can play on (phone, computer, speaker, TV...). */
+data class SpotifyDevice(
+    val id: String,
+    val name: String,
+    /** Spotify's type string: "Computer", "Smartphone", "Speaker", "TV", "CastAudio"... */
+    val type: String,
+    val isActive: Boolean,
+)
+
 data class NowPlaying(
     val uri: String,
     val title: String,
@@ -574,6 +583,43 @@ class RemoteController(
             .filter { !it.optBoolean("is_restricted") }
         val phone = list.firstOrNull { it.optString("type").equals("Smartphone", true) } ?: list.firstOrNull()
         return phone?.optString("id")?.ifEmpty { null }
+    }
+
+    /** Devices Spotify Connect currently sees for this account (the ones with Spotify open/online). */
+    suspend fun listDevices(): List<SpotifyDevice> = try {
+        val arr = api.call("GET", "/me/player/devices").json?.optJSONArray("devices")
+        if (arr == null) emptyList() else (0 until arr.length())
+            .mapNotNull { arr.optJSONObject(it) }
+            .filter { !it.optBoolean("is_restricted") }
+            .mapNotNull { d ->
+                val id = d.optString("id").ifEmpty { null } ?: return@mapNotNull null
+                SpotifyDevice(id, d.optString("name"), d.optString("type"), d.optBoolean("is_active"))
+            }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Moves playback to another device, keeping the play/pause state. [onDone] gets whether it worked. */
+    fun transferPlayback(deviceId: String, onDone: (Boolean) -> Unit = {}) {
+        val keepPlaying = _nowPlaying.value?.paused == false
+        scope.launch {
+            val ok = try {
+                commandLock.withLock {
+                    val body = JSONObject()
+                        .put("device_ids", JSONArray().put(deviceId))
+                        .put("play", keepPlaying)
+                    api.call("PUT", "/me/player", body).ok
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            onDone(ok)
+            if (ok) scheduleRefresh()
+        }
     }
 
     /** Quick burst of refreshes right after a command, so changes show up fast. */
