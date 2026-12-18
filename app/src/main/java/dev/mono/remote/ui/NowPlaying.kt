@@ -792,30 +792,47 @@ private fun TitleRow(
     addHidden: () -> Boolean,
 ) {
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         AnimatedContent(
             targetState = face,
             contentKey = { it?.uri },
-            // Same direction as the cover, a shorter throw (the text isn't clipped).
             transitionSpec = { trackSlide(skipDir()) { w -> w / 3 } },
             label = "title",
             modifier = Modifier.weight(1f),
         ) { f ->
             val title = f?.title ?: "Not Playing"
             val artist = f?.artist.orEmpty()
-            Column {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    title,
-                    style = Type.Title3.copy(fontWeight = FontWeight.Bold),
+                    text = title,
+                    style = Type.Headline.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
-                    modifier = Modifier.sharedPart(geometry, "title").basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sharedPart(geometry, "title")
+                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
                 )
                 Text(
-                    artistLine(np, artist, onArtist),
-                    style = Type.Title3.copy(fontWeight = FontWeight.Normal),
-                    color = Color.White.copy(alpha = 0.6f),
+                    text = artistLine(np, artist, onArtist),
+                    style = Type.Subhead.copy(fontWeight = FontWeight.Medium),
+                    color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1,
-                    modifier = Modifier.sharedPart(geometry, "artist").basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sharedPart(geometry, "artist")
+                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
                 )
             }
         }
@@ -841,7 +858,6 @@ private fun TitleRow(
             Icon(Icons.Rounded.IosShare, contentDescription = "Share", tint = Color.White, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(10.dp))
-        // Add to a playlist or Liked Songs. The panel grows out of this button (it hides meanwhile).
         val canAdd = np?.uri?.startsWith("spotify:track:") == true
         Box(
             Modifier
