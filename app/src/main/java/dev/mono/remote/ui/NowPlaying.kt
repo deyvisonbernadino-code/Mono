@@ -54,6 +54,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
@@ -1088,6 +1089,8 @@ private fun VolumeSlider(active: Boolean) {
 
 @Composable
 private fun BottomControls(np: NowPlaying?, remote: RemoteController, lyricsOn: Boolean, onLyrics: () -> Unit) {
+    var showDevices by remember { mutableStateOf(false) }
+    if (showDevices) DevicePicker(remote, onDismiss = { showDevices = false })
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
         ToggleChip(active = lyricsOn, enabled = true, onClick = onLyrics) {
             Icon(Icons.Rounded.Lyrics, "Lyrics", Modifier.size(22.dp))
@@ -1097,6 +1100,9 @@ private fun BottomControls(np: NowPlaying?, remote: RemoteController, lyricsOn: 
         }
         ToggleChip(active = (np?.repeatMode ?: 0) != 0, enabled = np != null, onClick = remote::cycleRepeat) {
             Icon(if (np?.repeatMode == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat", Modifier.size(22.dp))
+        }
+        ToggleChip(active = false, enabled = true, onClick = { showDevices = true }) {
+            Icon(Icons.Rounded.Devices, "Connect to a device", Modifier.size(22.dp))
         }
     }
 }
