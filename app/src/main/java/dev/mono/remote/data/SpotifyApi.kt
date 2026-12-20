@@ -303,7 +303,8 @@ class SpotifyApi(
             val cursor = after?.let { "&after=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
             val r = call("GET", "/me/following?type=artist&limit=$limit$cursor")
             if (r.code == 403 && r.isScopeError()) throw NeedsPermission()
-            if (r.code == 400 && limit > 10) { limit = 10; continue }
+            // Some accounts only allow smaller pages: retry the first request with 10.
+            if (r.code == 400 && after == null && limit > 10) { limit = 10; continue }
             if (!r.ok) throw IOException(r.errorMessage())
             val artists = r.json?.optJSONObject("artists")
             val items = artists?.optJSONArray("items").objects()
@@ -311,7 +312,11 @@ class SpotifyApi(
                 val id = a.optString("id").ifEmpty { null } ?: continue
                 found[id] = ArtistInfo(id, a.optString("name"), a.image())
             }
-            after = artists?.optJSONObject("cursors")?.optString("after")?.ifEmpty { null }
+            // On the last page Spotify sends "after": null. org.json turns that into the text "null",
+            // which would be sent back as a cursor ("invalid base62 id"), so check for it explicitly.
+            val cursors = artists?.optJSONObject("cursors")
+            after = if (cursors == null || cursors.isNull("after")) null
+            else cursors.optString("after").takeIf { it.isNotEmpty() && it != "null" }
             if (items.isEmpty() || after == null) break
         }
         return found.values.toList()
