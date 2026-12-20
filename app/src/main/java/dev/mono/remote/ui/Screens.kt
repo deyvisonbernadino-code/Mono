@@ -431,14 +431,14 @@ private fun CollectionRow(c: Collection, hold: (() -> HoldSubject?)? = null, onC
 }
 
 @Composable
-private fun SongRow(song: Song, showArt: Boolean, env: ScreenEnv, onClick: () -> Unit) {
+private fun SongRow(song: Song, showArt: Boolean, env: ScreenEnv, onPlayOnly: (() -> Unit)? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     // Only these two small flows: rows don't redraw on every player status update.
     val currentUri by env.remote.currentUri.collectAsStateWithLifecycle()
     val playing by env.remote.isPlaying.collectAsStateWithLifecycle()
     val isCurrent = currentUri == song.uri
-    // Tap plays; hold lifts the song out with Add to Playlist / Liked Songs / Share.
-    Column(Modifier.songPress(SongRef(song.uri, song.title, song.artist, song.imageUrl), onClick)) {
+    // Tap plays; hold lifts the song out with Play Only This Song / Add to Playlist / Liked Songs / Share.
+    Column(Modifier.songPress(SongRef(song.uri, song.title, song.artist, song.imageUrl), onPlayOnly, onClick)) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showArt) {
                 Box(contentAlignment = Alignment.Center) {
@@ -721,7 +721,12 @@ fun DetailScreen(env: ScreenEnv, c: Collection, backLabel: String) {
         }
         when (val t = tracks) {
             is Load.Ok -> items(t.value, key = { "${it.index}:${it.uri}" }) { s ->
-                SongRow(s, showArt = c.kind != Kind.Album, env = env) { env.remote.playSong(s, c) }
+                // Album tracks play on their own (tap or the hold menu), not the rest of the tracklist.
+                val isAlbum = c.kind == Kind.Album
+                SongRow(
+                    s, showArt = !isAlbum, env = env,
+                    onPlayOnly = if (isAlbum) ({ env.remote.playSong(s, null) }) else null,
+                ) { env.remote.playSong(s, if (isAlbum) null else c) }
             }
             is Load.Loading -> item { ListSkeleton() }
             is Load.Err -> item { Text(t.message, color = p.secondary, modifier = Modifier.padding(20.dp)) }
