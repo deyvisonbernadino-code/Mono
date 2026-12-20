@@ -54,6 +54,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
@@ -435,6 +436,8 @@ private fun LivingBackground(art: Artwork?, p: MonoPalette, active: Boolean) {
 private val SmallArt = 56.dp
 /** How far the big cover reaches past the controls on each side. */
 private val ArtBleed = 12.dp
+/** Height kept free under the cover for the title row, plus a little breathing room. */
+private val TitleReserve = 96.dp
 
 /** Resists more the further it's pulled (iOS-style rubber band), up to [limit]. */
 private fun rubber(d: Float, limit: Float): Float {
@@ -479,7 +482,12 @@ private fun Artwork(
         Modifier
             // A little bigger than the controls' width: the cover reaches past their edges.
             .layout { m, c ->
-                val side = minOf(c.maxWidth + (ArtBleed * 2).roundToPx(), c.maxHeight)
+                // Never let the cover take the whole stage: keep room below it for the title row
+                // (title + artist), or wide screens push the artist line out of view.
+                val side = minOf(
+                    c.maxWidth + (ArtBleed * 2).roundToPx(),
+                    (c.maxHeight - TitleReserve.roundToPx()).coerceAtLeast(0),
+                )
                 val placeable = m.measure(Constraints.fixed(side, side))
                 layout(c.maxWidth, side) { placeable.place((c.maxWidth - side) / 2, 0) }
             }
@@ -1088,6 +1096,8 @@ private fun VolumeSlider(active: Boolean) {
 
 @Composable
 private fun BottomControls(np: NowPlaying?, remote: RemoteController, lyricsOn: Boolean, onLyrics: () -> Unit) {
+    var showDevices by remember { mutableStateOf(false) }
+    if (showDevices) DevicePicker(remote, onDismiss = { showDevices = false })
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
         ToggleChip(active = lyricsOn, enabled = true, onClick = onLyrics) {
             Icon(Icons.Rounded.Lyrics, "Lyrics", Modifier.size(22.dp))
@@ -1097,6 +1107,9 @@ private fun BottomControls(np: NowPlaying?, remote: RemoteController, lyricsOn: 
         }
         ToggleChip(active = (np?.repeatMode ?: 0) != 0, enabled = np != null, onClick = remote::cycleRepeat) {
             Icon(if (np?.repeatMode == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat", Modifier.size(22.dp))
+        }
+        ToggleChip(active = false, enabled = true, onClick = { showDevices = true }) {
+            Icon(Icons.Rounded.Devices, "Connect to a device", Modifier.size(22.dp))
         }
     }
 }
