@@ -436,6 +436,8 @@ private fun LivingBackground(art: Artwork?, p: MonoPalette, active: Boolean) {
 private val SmallArt = 56.dp
 /** How far the big cover reaches past the controls on each side. */
 private val ArtBleed = 12.dp
+/** Height kept free under the cover for the title row, plus a little breathing room. */
+private val TitleReserve = 96.dp
 
 /** Resists more the further it's pulled (iOS-style rubber band), up to [limit]. */
 private fun rubber(d: Float, limit: Float): Float {
@@ -480,7 +482,12 @@ private fun Artwork(
         Modifier
             // A little bigger than the controls' width: the cover reaches past their edges.
             .layout { m, c ->
-                val side = minOf(c.maxWidth + (ArtBleed * 2).roundToPx(), c.maxHeight)
+                // Never let the cover take the whole stage: keep room below it for the title row
+                // (title + artist), or wide screens push the artist line out of view.
+                val side = minOf(
+                    c.maxWidth + (ArtBleed * 2).roundToPx(),
+                    (c.maxHeight - TitleReserve.roundToPx()).coerceAtLeast(0),
+                )
                 val placeable = m.measure(Constraints.fixed(side, side))
                 layout(c.maxWidth, side) { placeable.place((c.maxWidth - side) / 2, 0) }
             }
@@ -792,47 +799,30 @@ private fun TitleRow(
     addHidden: () -> Boolean,
 ) {
     val context = LocalContext.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         AnimatedContent(
             targetState = face,
             contentKey = { it?.uri },
+            // Same direction as the cover, a shorter throw (the text isn't clipped).
             transitionSpec = { trackSlide(skipDir()) { w -> w / 3 } },
             label = "title",
             modifier = Modifier.weight(1f),
         ) { f ->
             val title = f?.title ?: "Not Playing"
             val artist = f?.artist.orEmpty()
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            Column {
                 Text(
-                    text = title,
-                    style = Type.Headline.copy(fontWeight = FontWeight.Bold),
+                    title,
+                    style = Type.Title3.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sharedPart(geometry, "title")
-                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
+                    modifier = Modifier.sharedPart(geometry, "title").basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
                 )
                 Text(
-                    text = artistLine(np, artist, onArtist),
-                    style = Type.Subhead.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White.copy(alpha = 0.72f),
+                    artistLine(np, artist, onArtist),
+                    style = Type.Title3.copy(fontWeight = FontWeight.Normal),
+                    color = Color.White.copy(alpha = 0.6f),
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sharedPart(geometry, "artist")
-                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
+                    modifier = Modifier.sharedPart(geometry, "artist").basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
                 )
             }
         }
@@ -858,6 +848,7 @@ private fun TitleRow(
             Icon(Icons.Rounded.IosShare, contentDescription = "Share", tint = Color.White, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(10.dp))
+        // Add to a playlist or Liked Songs. The panel grows out of this button (it hides meanwhile).
         val canAdd = np?.uri?.startsWith("spotify:track:") == true
         Box(
             Modifier
