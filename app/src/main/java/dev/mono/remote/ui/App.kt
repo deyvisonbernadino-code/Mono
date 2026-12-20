@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -125,6 +126,7 @@ import kotlin.math.roundToInt
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Rounded.Home),
+    Artists("Artists", Icons.Rounded.Person),
     Library("Library", Icons.Rounded.LibraryMusic),
     Search("Search", Icons.Rounded.Search),
 }
@@ -751,6 +753,7 @@ private fun RouteContent(key: NavKey, env: ScreenEnv, parentTitle: String) {
     when (val r = key.route) {
         Route.Root -> when (key.tab) {
             Tab.Home -> HomeScreen(env)
+            Tab.Artists -> ArtistsScreen(env)
             Tab.Library -> LibraryScreen(env)
             Tab.Search -> SearchScreen(env)
         }
@@ -974,7 +977,7 @@ private fun FlyingPart(
 private fun TabBar(tab: Tab, haze: HazeState, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val pillTabs = listOf(Tab.Home, Tab.Library)
+    val pillTabs = listOf(Tab.Home, Tab.Artists, Tab.Library)
     Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
         // Capsule with the main tabs and a sliding glass lens you can drag between tabs.
         BoxWithConstraints(

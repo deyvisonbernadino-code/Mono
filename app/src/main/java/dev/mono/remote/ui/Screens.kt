@@ -109,6 +109,7 @@ import dev.mono.remote.data.ArtistInfo
 import dev.mono.remote.data.AuthExpired
 import dev.mono.remote.data.Collection
 import dev.mono.remote.data.Kind
+import dev.mono.remote.data.NeedsPermission
 import dev.mono.remote.data.RemoteController
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -912,6 +913,103 @@ private fun ArtistRow(artists: List<ArtistInfo>, onClick: (ArtistInfo) -> Unit) 
     }
 }
 
+// ------------------------------------------------------------------ Artists (followed)
+
+/** Every artist the user follows, A to Z with round photos; tap one for their full page. */
+@Composable
+fun ArtistsScreen(env: ScreenEnv) {
+    val p = LocalPalette.current
+    // null = the login predates the "see who you follow" permission.
+    val load by rememberLoad(env.api) { try { env.api.followedArtists() } catch (_: NeedsPermission) { null } }
+
+    TitledList(env, title = "Artists", trailing = { ProfileButton(env.api, env.openSettings) }) {
+        when (val l = load) {
+            is Load.Ok -> {
+                val list = l.value
+                if (list == null) {
+                    item { AllowFollowAccess(env) }
+                } else if (list.isEmpty()) {
+                    item {
+                        Text(
+                            "You don't follow any artists yet. Follow some in Spotify and they'll show up here.",
+                            style = Type.Subhead, color = p.secondary, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+                        )
+                    }
+                } else {
+                    val groups = list.groupBy { artistLetter(it.name) }
+                        .toSortedMap(compareBy<String> { if (it == "#") "\uFFFF" else it })
+                    groups.forEach { (letter, artists) ->
+                        item(key = "h-$letter") { SectionHeader(letter) }
+                        items(artists.sortedBy { artistSortKey(it.name) }, key = { "a-" + it.id }) { a ->
+                            ArtistListRow(a) { env.push(Route.Artist(a.id, a.name)) }
+                        }
+                    }
+                }
+            }
+            is Load.Loading -> item { ListSkeleton() }
+            is Load.Err -> item { Text(l.message, style = Type.Footnote, color = p.secondary, modifier = Modifier.padding(20.dp)) }
+        }
+    }
+}
+
+private fun stripAccents(s: String): String =
+    java.text.Normalizer.normalize(s.trim(), java.text.Normalizer.Form.NFD).filter { it.isLetterOrDigit() }
+
+private fun artistLetter(name: String): String {
+    val c = stripAccents(name).firstOrNull()?.uppercaseChar()
+    return if (c != null && c in 'A'..'Z') c.toString() else "#"
+}
+
+private fun artistSortKey(name: String): String = stripAccents(name).lowercase()
+
+@Composable
+private fun ArtistListRow(a: ArtistInfo, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(Modifier.rowPress(onClick)) {
+        Row(Modifier.padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(a.imageUrl, Modifier.size(64.dp), corner = 32.dp)
+            Text(
+                a.name, style = Type.Body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+            )
+            Icon(Icons.Rounded.ChevronRight, null, tint = p.tertiary, modifier = Modifier.size(22.dp))
+        }
+        HorizontalDivider(Modifier.padding(start = 100.dp), thickness = 0.5.dp, color = p.separator)
+    }
+}
+
+/** Shown once after an update: Spotify has to OK the new "see who you follow" permission. */
+@Composable
+private fun AllowFollowAccess(env: ScreenEnv) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Rounded.Person, null, tint = Accent, modifier = Modifier.size(64.dp))
+        Text("See the artists you follow", style = Type.Title2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
+        Text(
+            "Mono needs one more permission from Spotify to list the artists you follow. " +
+                "You'll sign in to Spotify once more, then they'll show up here.",
+            style = Type.Subhead, color = p.secondary, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Box(
+            Modifier
+                .padding(top = 26.dp)
+                .height(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.elevated)
+                .pressable(scaleTo = 0.96f) { env.api.requestPermissions() }
+                .padding(horizontal = 22.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Allow access", style = Type.Headline, color = Accent)
+        }
+    }
+}
+
 // ------------------------------------------------------------------ Artist
 
 @Composable
@@ -919,8 +1017,12 @@ fun ArtistScreen(env: ScreenEnv, artistId: String, name: String, backLabel: Stri
     val p = LocalPalette.current
     val info by rememberLoad(env.api, artistId) { env.api.artist(artistId) }
     val top by rememberLoad(env.api, artistId) { env.api.artistTopSongs(artistId, name) }
-    val disco by rememberLoad(env.api, artistId) { env.api.artistDiscography(artistId) }
+    val disco by rememberLoad(env.api, artistId) { env.api.artistFullDiscography(artistId) }
     val image = (info as? Load.Ok)?.value?.imageUrl
+    // Playing "the artist" = Spotify's own artist mix, so Play and Shuffle both work from here.
+    val artistContext = remember(artistId, name, image) {
+        Collection(artistId, "spotify:artist:$artistId", name, "", image, Kind.Album)
+    }
 
     TitledList(env, title = name, largeTitle = false, backLabel = backLabel, collapseAfterItem = 0, heroHeader = true) {
         item(key = "hero") {
@@ -932,31 +1034,36 @@ fun ArtistScreen(env: ScreenEnv, artistId: String, name: String, backLabel: Stri
                         androidx.compose.ui.graphics.Brush.verticalGradient(
                             0f to Color.Black.copy(alpha = 0.35f),
                             0.25f to Color.Transparent,
-                            0.6f to Color.Transparent,
+                            0.55f to Color.Transparent,
                             1f to p.bg,
                         ),
                     ),
                 )
-                Row(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(name, style = Type.LargeTitle, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(Accent)
-                            .pressable(scaleTo = 0.9f) {
-                                env.remote.playCollection(
-                                    Collection(artistId, "spotify:artist:$artistId", name, "", image, Kind.Album),
-                                    shuffle = false,
-                                )
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, "Play $name", tint = Color.White, modifier = Modifier.size(30.dp))
+                Text(
+                    name,
+                    style = Type.LargeTitle.copy(fontSize = 38.sp, lineHeight = 44.sp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
+        }
+        item(key = "actions") {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                val d = (disco as? Load.Ok)?.value
+                if (d != null) {
+                    val counts = listOfNotNull(
+                        d.albums.size.takeIf { it > 0 }?.let { if (it == 1) "1 Album" else "$it Albums" },
+                        d.singles.size.takeIf { it > 0 }?.let { "$it Singles & EPs" },
+                        d.compilations.size.takeIf { it > 0 }?.let { if (it == 1) "1 Compilation" else "$it Compilations" },
+                    )
+                    if (counts.isNotEmpty()) {
+                        Text(counts.joinToString("  ·  "), style = Type.Subhead, color = p.secondary)
                     }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    PillButton(Icons.Rounded.PlayArrow, "Play", Modifier.weight(1f)) { env.remote.playCollection(artistContext, shuffle = false) }
+                    PillButton(Icons.Rounded.Shuffle, "Shuffle", Modifier.weight(1f)) { env.remote.playCollection(artistContext, shuffle = true) }
                 }
             }
         }
@@ -970,37 +1077,49 @@ fun ArtistScreen(env: ScreenEnv, artistId: String, name: String, backLabel: Stri
             is Load.Loading -> item { ListSkeleton(5) }
             is Load.Err -> item { Text(t.message, style = Type.Footnote, color = p.secondary, modifier = Modifier.padding(horizontal = 20.dp)) }
         }
-        val d = (disco as? Load.Ok)?.value
-        val topSongs = (top as? Load.Ok)?.value.orEmpty()
-        // Spotify doesn't tell personal apps how popular an album is, so rank releases by how many
-        // of the artist's top songs are on them; the rest keep Spotify's newest-first order.
-        fun ranked(list: List<Collection>): List<Collection> {
-            val hits = topSongs.mapNotNull { it.albumId }.groupingBy { it }.eachCount()
-            val firstHit = topSongs.mapNotNull { it.albumId }.distinct()
-                .associateWith { id -> topSongs.indexOfFirst { it.albumId == id } }
-            return list.sortedWith(compareByDescending<Collection> { hits[it.id] ?: 0 }.thenBy { firstHit[it.id] ?: Int.MAX_VALUE })
-        }
-        if (d == null && disco is Load.Loading) {
-            item { SectionHeader("Top Albums") }
-            item { CardRowSkeleton() }
-        }
-        if (d != null && d.albums.isNotEmpty()) {
-            item { SectionHeader("Top Albums") }
-            item(key = "albums") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(ranked(d.albums), key = { it.uri }) { c -> Card(c.title, releaseYear(c), c.imageUrl) { env.push(Route.Detail(c)) } }
+        when (val d = disco) {
+            is Load.Ok -> {
+                releaseSection(env, "Albums", d.value.albums)
+                releaseSection(env, "Singles & EPs", d.value.singles)
+                releaseSection(env, "Compilations", d.value.compilations)
+                if (d.value.albums.isEmpty() && d.value.singles.isEmpty() && d.value.compilations.isEmpty()) {
+                    item { SectionHeader("Releases") }
+                    item { Text("No releases found.", style = Type.Footnote, color = p.secondary, modifier = Modifier.padding(horizontal = 20.dp)) }
                 }
             }
-        }
-        if (d != null && d.singles.isNotEmpty()) {
-            item { SectionHeader("Singles & EPs") }
-            item(key = "singles") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(d.singles, key = { it.uri }) { c -> Card(c.title, releaseYear(c), c.imageUrl, size = 132.dp) { env.push(Route.Detail(c)) } }
-                }
+            is Load.Loading -> {
+                item { SectionHeader("Albums") }
+                item { CardRowSkeleton(size = 170.dp) }
             }
+            is Load.Err -> item { Text(d.message, style = Type.Footnote, color = p.secondary, modifier = Modifier.padding(20.dp)) }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** One group of releases as a grid of big covers, two per row, every release listed. */
+private fun LazyListScope.releaseSection(env: ScreenEnv, title: String, list: List<Collection>) {
+    if (list.isEmpty()) return
+    item(key = "h-$title") { SectionHeader("$title  ·  ${list.size}") }
+    items(list.chunked(2), key = { "$title:" + it.first().id }) { pair -> ReleaseRow(env, pair) }
+}
+
+@Composable
+private fun ReleaseRow(env: ScreenEnv, pair: List<Collection>) {
+    val p = LocalPalette.current
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        pair.forEach { c ->
+            val art = remember { arrayOfNulls<Rect>(1) }
+            Column(Modifier.weight(1f).pressable(scaleTo = 0.95f) { TapOrigin.mark(art[0], c.imageUrl); env.push(Route.Detail(c)) }) {
+                Art(c.imageUrl, Modifier.fillMaxWidth().aspectRatio(1f).boundsInto(art), corner = 10.dp)
+                Text(
+                    c.title, style = Type.Subhead.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp),
+                )
+                Text(releaseYear(c), style = Type.Footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (pair.size == 1) Spacer(Modifier.weight(1f))
     }
 }
 

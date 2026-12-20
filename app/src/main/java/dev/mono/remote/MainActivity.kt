@@ -223,6 +223,8 @@ class MainActivity : ComponentActivity() {
             "user-read-recently-played",
             "user-read-playback-state",
             "user-modify-playback-state",
+            // See which artists the user follows (the Artists tab).
+            "user-follow-read",
         )
     }
 }

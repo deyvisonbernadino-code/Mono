@@ -51,6 +51,13 @@ data class ArtistInfo(val id: String, val name: String, val imageUrl: String?)
 /** An artist's releases: albums with the most popular first, then the newest singles and EPs. */
 data class Discography(val albums: List<Collection>, val singles: List<Collection>)
 
+/** Everything an artist has released, every page of it, newest first within each group. */
+data class FullDiscography(
+    val albums: List<Collection>,
+    val singles: List<Collection>,
+    val compilations: List<Collection>,
+)
+
 enum class Kind { Playlist, Album, Liked }
 
 data class Collection(
@@ -244,6 +251,70 @@ class SpotifyApi(
                 singles = singles.await().distinctBy { it.title.lowercase() },
             )
         }
+    }
+
+    /**
+     * Every release by an artist: albums, singles & EPs and compilations, reading all pages (Spotify
+     * allows 10 per request here) a few at a time. Nothing is dropped, not even releases that
+     * share a title (deluxe editions, re-releases).
+     */
+    suspend fun artistFullDiscography(id: String): FullDiscography = cached("artistFull:$id") {
+        coroutineScope {
+            suspend fun group(g: String): List<Collection> = coroutineScope {
+                suspend fun page(offset: Int): JSONObject? {
+                    repeat(2) {
+                        try {
+                            return get("/artists/$id/albums?include_groups=$g&limit=10&offset=$offset")
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
+                    }
+                    return null
+                }
+                val first = page(0) ?: return@coroutineScope emptyList<Collection>()
+                val total = first.optInt("total")
+                val rest = (10 until total step 10).chunked(4).flatMap { offsets ->
+                    offsets.map { o -> async { page(o) } }.awaitAll()
+                }
+                (listOf<JSONObject?>(first) + rest)
+                    .flatMap { it?.optJSONArray("items").objects() }
+                    .mapNotNull(::parseAlbum)
+                    .distinctBy { it.id }
+            }
+            val albums = async { group("album") }
+            val singles = async { group("single") }
+            val compilations = async { group("compilation") }
+            FullDiscography(albums.await(), singles.await(), compilations.await())
+        }
+    }
+
+    /**
+     * The artists this user follows, all of them (Spotify pages through them with a cursor).
+     * Throws [NeedsPermission] if the login predates the "see who you follow" permission.
+     */
+    suspend fun followedArtists(): List<ArtistInfo> {
+        val found = LinkedHashMap<String, ArtistInfo>()
+        var after: String? = null
+        var limit = 50
+        var requests = 0
+        while (requests < 200) {
+            requests++
+            val cursor = after?.let { "&after=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+            val r = call("GET", "/me/following?type=artist&limit=$limit$cursor")
+            if (r.code == 403 && r.isScopeError()) throw NeedsPermission()
+            if (r.code == 400 && limit > 10) { limit = 10; continue }
+            if (!r.ok) throw IOException(r.errorMessage())
+            val artists = r.json?.optJSONObject("artists")
+            val items = artists?.optJSONArray("items").objects()
+            for (a in items) {
+                val id = a.optString("id").ifEmpty { null } ?: continue
+                found[id] = ArtistInfo(id, a.optString("name"), a.image())
+            }
+            after = artists?.optJSONObject("cursors")?.optString("after")?.ifEmpty { null }
+            if (items.isEmpty() || after == null) break
+        }
+        return found.values.toList()
     }
 
     /** Playlists this user can add songs to (their own and collaborative ones). */
