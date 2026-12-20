@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -119,17 +120,20 @@ object SongMenu {
         val token: Any,
         val style: HoldStyle,
         val onOpen: () -> Unit,
+        /** When set, the menu offers "Play Only This Song" (plays it alone, not the rest of its list). */
+        val onPlayOnly: (() -> Unit)? = null,
     )
 
     var target by mutableStateOf<Target?>(null)
 }
 
 /** Row press for songs: tap plays, hold opens [SongMenu]. Same grey highlight as [rowPress]. */
-fun Modifier.songPress(song: SongRef, onClick: () -> Unit): Modifier =
+fun Modifier.songPress(song: SongRef, onPlayOnly: (() -> Unit)? = null, onClick: () -> Unit): Modifier =
     holdPress(
         subject = { if (song.uri.startsWith("spotify:track:")) HoldSubject.Song(song) else null },
         style = HoldStyle.Row,
         onClick = onClick,
+        onPlayOnly = onPlayOnly,
     )
 
 /**
@@ -137,7 +141,12 @@ fun Modifier.songPress(song: SongRef, onClick: () -> Unit): Modifier =
  * highlight, tiles the springy shrink of [pressable].
  */
 @OptIn(ExperimentalFoundationApi::class)
-fun Modifier.holdPress(subject: () -> HoldSubject?, style: HoldStyle, onClick: () -> Unit): Modifier = composed {
+fun Modifier.holdPress(
+    subject: () -> HoldSubject?,
+    style: HoldStyle,
+    onClick: () -> Unit,
+    onPlayOnly: (() -> Unit)? = null,
+): Modifier = composed {
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -165,7 +174,7 @@ fun Modifier.holdPress(subject: () -> HoldSubject?, style: HoldStyle, onClick: (
             onLongClick = {
                 val s = subject() ?: return@combinedClickable
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                SongMenu.target = SongMenu.Target(s, bounds, token, style, onClick)
+                SongMenu.target = SongMenu.Target(s, bounds, token, style, onClick, onPlayOnly)
             },
         )
 }
@@ -255,7 +264,14 @@ fun SongMenuOverlay(remote: RemoteController, haze: HazeState) {
     val entries: List<MenuEntry> = when (val s = tg.subject) {
         is HoldSubject.Song -> {
             val isLiked = liked == true
-            listOf(
+            val playOnly = tg.onPlayOnly
+            listOfNotNull(
+                playOnly?.let { play ->
+                    MenuEntry("Play Only This Song", Icons.Rounded.PlayArrow) {
+                        dismissMenu()
+                        play()
+                    }
+                },
                 MenuEntry("Add to Playlist", Icons.Rounded.Add) { openPanel(songPanel) },
                 MenuEntry(
                     if (isLiked) "Remove from Liked Songs" else "Add to Liked Songs",
